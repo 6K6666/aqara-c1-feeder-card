@@ -1,8 +1,8 @@
 # Aqara C1 feeder card
 
-A Home Assistant dashboard card for the Aqara Smart Pet Feeder C1 (ZNCWWSQ01LM) on Zigbee2MQTT. Status, feed now, the feeder's own schedule, an optional camera, a feeding log and settings in one card.
+A Home Assistant dashboard card for the Aqara Smart Pet Feeder C1 (ZNCWWSQ01LM) on Zigbee2MQTT. A short summary with today's portions and a feed button; tap through for the feeder's own schedule, an optional camera and a feeding log, or the gear for feeder settings.
 
-<p><img src="docs/theme.png" width="300" alt="The card in the default Home Assistant theme"> <img src="docs/arc-dark.png" width="300" alt="The card in the Arc look, dark, with per-day meals"></p>
+<p><img src="docs/summary.png" width="300" alt="The summary in the default Home Assistant theme"> <img src="docs/details.png" width="300" alt="The details page in the Arc look, dark, with per-day meals"></p>
 
 You need Home Assistant with the MQTT integration, and the feeder paired in Zigbee2MQTT. No helpers, scripts or automations.
 
@@ -31,7 +31,8 @@ All of these are in the card's visual editor.
 | `device` | first C1 found | The feeder. |
 | `title` | `Pet feeder` | Heading at the top. |
 | `camera` | none | A camera entity to show. Tap it for the live view. |
-| `sections` | all | Which sections show, in order: `today`, `feed`, `schedule`, `camera`, `log`, `settings`. |
+| `summary` | `today`, `feed` | Sections on the summary, in order. Any of `today`, `feed`, `schedule`, `camera`, `log`. |
+| `details` | `schedule`, `camera`, `log` | Sections on the details page, in order. Leave it empty to drop the details button. |
 | `feed_max` | `4` | The most portions "Feed now" can send at once. |
 | `look` | `ha` | `ha` follows your Home Assistant theme. `arc` is the card's own look. |
 | `accent` | `neutral` | For `look: arc`: `neutral`, `violet`, `blue`, `green`, `amber`, `orange`, `coral`, `rose`. |

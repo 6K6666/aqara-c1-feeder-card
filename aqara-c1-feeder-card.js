@@ -7,8 +7,9 @@
   'use strict';
 
   const TYPE = 'aqara-c1-feeder-card';
-  const SECTIONS = { today: 'Today', feed: 'Feed now', schedule: 'Schedule', camera: 'Camera', log: 'Recent feedings', settings: 'Settings' };
-  const DEFAULTS = { title: 'Pet feeder', sections: Object.keys(SECTIONS), feed_max: 4, accent: 'neutral', look: 'ha', base_topic: 'zigbee2mqtt' };
+  // Sections can sit on the summary or on the details page. Feeder settings always have their own page behind the gear button.
+  const SECTIONS = { today: 'Today', feed: 'Feed now', schedule: 'Schedule', camera: 'Camera', log: 'Recent feedings' };
+  const DEFAULTS = { title: 'Pet feeder', summary: ['today', 'feed'], details: ['schedule', 'camera', 'log'], feed_max: 4, accent: 'neutral', look: 'ha', base_topic: 'zigbee2mqtt' };
   // Each feeder entity is found on the picked device by its domain and the end of its entity id. Override any of them with `entities:` in YAML.
   const SUFFIX = {
     mode: ['select', '_mode'],
@@ -236,7 +237,21 @@
     button { border: 0; background: none; cursor: pointer; touch-action: manipulation; }
     /* Card: 34px surface radius, 16px padding, so inner controls sit concentric at 18px. Rests on a border, no shadow. */
     .card { container-type: inline-size; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-surface); padding: var(--space-4); }
-    .name { font: 500 var(--text-xl)/var(--leading-body) var(--font-body); margin: 0; }
+    .name { font: 500 var(--text-xl)/var(--leading-body) var(--font-body); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+    .head { display: flex; align-items: center; gap: var(--space-2); }
+    .head .name { flex: 1; }
+    .icon { display: grid; place-items: center; width: var(--control-height-md); height: var(--control-height-md); margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0; border-radius: var(--radius-pill); color: var(--text-secondary); flex: 0 0 auto; transition: background var(--duration-fast) var(--ease-standard); }
+    .icon svg { width: 22px; height: 22px; fill: currentColor; }
+    .back { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--control-height-md); margin: calc(var(--space-2) * -1) 0 calc(var(--space-2) * -1) calc(var(--space-2) * -1); padding: 0 var(--space-3) 0 var(--space-2); border-radius: var(--radius-pill); color: var(--text-secondary); font-size: var(--text-sm); font-weight: 500; flex: 0 0 auto; }
+    .back svg, .more svg { width: 20px; height: 20px; fill: currentColor; flex: 0 0 auto; }
+    @media (hover: hover) and (pointer: fine) { .icon:hover, .back:hover { background: var(--surface-muted); color: var(--foreground); } }
+    .ctl.more { width: 100%; justify-content: space-between; margin-top: var(--space-4); }
+    /* Summary: the same sections, packed tighter, and without the "Feed now" heading the button already says. */
+    .summary section { margin-top: var(--space-4); padding-top: 0; border-top: 0; }
+    .summary section[aria-label="Feed now"] h3 { display: none; }
+    .summary .big { font-size: var(--text-xl); }
+    .settings section { margin-top: var(--space-3); padding-top: 0; border-top: 0; }
+    .settings section h3 { display: none; }
     .status { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0 0; color: var(--text-secondary); font-size: var(--text-sm); }
     .dot { width: 8px; height: 8px; border-radius: var(--radius-pill); flex: 0 0 auto; background: var(--text-muted); }
     .dot.ok { background: var(--success); } .dot.warn { background: var(--warning); } .dot.bad { background: var(--danger); }
@@ -333,6 +348,7 @@
       this.shadowRoot.innerHTML = `<style>${STYLE}</style><div id="root"></div>`;
       this.rootEl = this.shadowRoot.getElementById('root');
       this.config = { ...DEFAULTS };
+      this.page = 'summary';   // summary, details or settings; not saved, so the card always opens on the summary
       this.draft = null; this.feedN = 1; this.pending = null; this.busy = false; this.msg = null;
       this.verify = { state: 'idle' }; this.logRows = null; this.camSrc = ''; this.last = '';
       this.rootEl.addEventListener('click', ev => this.onClick(ev));
@@ -346,7 +362,7 @@
     // Options. The visual editor is built by Home Assistant from getConfigForm; add an option there and in DEFAULTS.
     setConfig(c) {
       const cfg = { ...DEFAULTS, ...Object.fromEntries(Object.entries(c || {}).filter(([, v]) => v != null && v !== '')) };   // the editor sends cleared fields as undefined
-      cfg.sections = (Array.isArray(cfg.sections) ? cfg.sections : DEFAULTS.sections).filter(k => SECTIONS[k]);
+      for (const k of ['summary', 'details']) cfg[k] = (Array.isArray(cfg[k]) ? cfg[k] : DEFAULTS[k]).filter(x => SECTIONS[x]);
       cfg.feed_max = Math.min(MEAL_MAX, Math.max(1, Math.round(+cfg.feed_max) || DEFAULTS.feed_max));
       this.config = cfg; this.R = null; this.logKey = null; this.camSrc = ''; this.last = '';
       this.feedN = Math.min(this.feedN, cfg.feed_max);
@@ -356,18 +372,18 @@
     }
     static getStubConfig(hass) {
       const device = findFeeder(hass || {});
-      return { ...(device ? { device } : {}), title: DEFAULTS.title, sections: DEFAULTS.sections };
+      return { ...(device ? { device } : {}), title: DEFAULTS.title };
     }
     static getConfigForm() {
       const pick = o => ({ select: { mode: 'dropdown', options: Object.keys(o).map(value => ({ value, label: o[value] })) } });
-      const labels = { device: 'Feeder', title: 'Title', camera: 'Camera (optional)', sections: 'Sections, in order', feed_max: 'Most portions "Feed now" can send',
+      const labels = { device: 'Feeder', title: 'Title', camera: 'Camera (optional)', summary: 'Summary shows', details: 'Details page shows', feed_max: 'Most portions "Feed now" can send',
         look: 'Look', accent: 'Accent (Arc look only)', base_topic: 'Zigbee2MQTT base topic' };
       return {
         schema: [
           { name: 'device', selector: { device: { filter: [{ integration: 'mqtt', manufacturer: 'Aqara' }] } } },
           { name: 'title', selector: { text: {} } },
           { name: 'camera', selector: { entity: { domain: 'camera' } } },
-          { name: 'sections', selector: { select: { multiple: true, reorder: true, options: Object.keys(SECTIONS).map(value => ({ value, label: SECTIONS[value] })) } } },
+          ...['summary', 'details'].map(name => ({ name, selector: { select: { multiple: true, reorder: true, options: Object.keys(SECTIONS).map(value => ({ value, label: SECTIONS[value] })) } } })),
           { name: 'feed_max', selector: { number: { min: 1, max: MEAL_MAX, mode: 'box' } } },
           { name: 'look', selector: pick({ ha: 'Match my Home Assistant theme', arc: 'Arc' }) },
           { name: 'accent', selector: pick(Object.fromEntries(ACCENTS.map(a => [a, a[0].toUpperCase() + a.slice(1)]))) },
@@ -376,7 +392,7 @@
         computeLabel: s => labels[s.name],
       };
     }
-    getCardSize() { return 12; }
+    getCardSize() { return 4; }
 
     connectedCallback() { this.camTimer = setInterval(() => this.refreshCam(), 15000); }
     disconnectedCallback() { clearInterval(this.camTimer); clearTimeout(this.logTimer); }
@@ -436,6 +452,7 @@
       if (this.editing) { this.editing.blur(); this.editing = null; }   // Safari doesn't move focus to a clicked button, and a field being edited holds back the redraw
       this.msg = null;
       if (act === 'feedDec' || act === 'feedInc') this.feedN = Math.min(this.config.feed_max, Math.max(1, this.feedN + (act === 'feedInc' ? 1 : -1)));
+      else if (act === 'page') { this.page = el.dataset.page; this.pending = null; this.navFocus = true; }
       else if (act === 'feed') this.pending = 'feed';
       else if (act === 'cancel') this.pending = null;
       else if (act === 'ok') { this.pending = null; this.doFeed(); }
@@ -497,7 +514,11 @@
       const m = this._model = buildModel(states, E, { now: new Date(), draft: this.draft, feedN: this.feedN, busy: this.busy, verify: this.verify.state, log: this.logRows });
       if (this.draft && !m.schedule.dirty && this.verify.state === 'idle') this.draft = null;   // edited back to what the feeder has
       if (missing.length) m.banners.unshift({ text: `These feeder entities weren't found: ${missing.map(k => `${k} (${SUFFIX[k][0]}.*${SUFFIX[k][1]})`).join(', ')}. Set them under "entities" in the card's YAML.` });
-      const sig = JSON.stringify([m, this.pending, this.msg, this.draft, this.verify.state, cfg, topic]);
+      const v = this.verify.state, vt = VERIFY_TEXT[v];
+      // Schedule changes made on the details page and not yet settled stay visible from the other pages.
+      if (this.page !== 'details' && this.draft && (m.schedule.dirty || v !== 'idle'))
+        m.banners.push({ text: v === 'idle' ? 'You have unsaved schedule changes.' : vt[0], action: 'page', page: 'details', label: v === 'idle' ? 'Review changes' : 'Open schedule' });
+      const sig = JSON.stringify([m, this.page, this.pending, this.msg, this.draft, v, cfg, topic]);
       if (!force && sig === this.last) return;
       this.last = sig;
 
@@ -508,7 +529,6 @@
         <select class="time" data-days="${i}" aria-label="Meal ${i + 1} days">${dayOpts(r.days)}</select>
         <div class="step" role="group" aria-label="Meal ${i + 1} portions"><button data-act="mealDec" data-i="${i}" aria-label="Fewer portions"${r.size ? '' : ' disabled'}>−</button>
         <output>${r.size ? r.size : 'Off'}</output><button data-act="mealInc" data-i="${i}" aria-label="More portions"${r.size < MEAL_MAX ? '' : ' disabled'}>+</button></div></div>`).join('');
-      const v = this.verify.state, vt = VERIFY_TEXT[v];
       const schedNote = !topic ? ["This feeder's Zigbee2MQTT address wasn't found, so the schedule can't be changed from here.", 'warn']
         : m.schedule.problem ? [m.schedule.problem, 'bad'] : vt ? vt : m.schedule.dirty ? ['Unsaved changes. The feeder still has its old schedule.', 'warn']
         : m.schedule.onboardKnown ? ['Stored on the feeder. It keeps feeding if Home Assistant is down.', 'ok'] : null;
@@ -517,7 +537,7 @@
         ? `<div class="confirm" role="alertdialog" aria-label="Confirm feed"><p>Feed ${esc(plural(m.feed.n, 'portion'))}${m.feed.grams ? ` (about ${m.feed.grams} g)` : ''} now?</p><div class="row"><button class="ctl" data-act="cancel">Cancel</button><button class="ctl primary" data-act="ok">Feed</button></div></div>` : '';
       const toggle = (id, label, state) => `<div class="setrow"><span>${label}</span><button class="sw" role="switch" aria-checked="${state === 'on'}" aria-label="${label}" data-act="toggle" data-id="${esc(id)}"${bad(state) ? ' disabled' : ''}><i></i></button></div>`;
       const w = m.settings.weight;
-      const banners = m.banners.map(b => `<div class="banner" role="status"><p>${esc(b.text)}</p>${b.action ? `<button class="ctl" data-act="${b.action}">${esc(b.label)}</button>` : ''}</div>`).join('');
+      const banners = m.banners.map(b => `<div class="banner" role="status"><p>${esc(b.text)}</p>${b.action ? `<button class="ctl" data-act="${b.action}"${b.page ? ` data-page="${b.page}"` : ''}>${esc(b.label)}</button>` : ''}</div>`).join('');
 
       const foot = `${schedNote ? `<p class="note ${schedNote[1]}" role="status">${esc(schedNote[0])}</p>` : ''}
         ${topic && (m.schedule.dirty || v === 'failed' || v === 'unconfirmed') ? `<div class="actions"><button class="ctl" data-act="discard"${working ? ' disabled' : ''}>Discard changes</button><button class="ctl primary" data-act="save"${working || m.schedule.problem ? ' disabled' : ''}>Save schedule</button></div>` : ''}`;
@@ -539,11 +559,26 @@
         settings: `<section aria-label="Settings"><h3>Settings</h3>${toggle(E.lock, 'Child lock', m.settings.lock)}${toggle(E.led, 'Turn LED off at night', m.settings.led)}
           ${w ? `<div class="setrow"><span>Portion weight</span><div class="step" role="group" aria-label="Portion weight in grams"><button data-act="wDec" aria-label="Less"${w.v <= w.min ? ' disabled' : ''}>−</button><output>${w.v} g</output><button data-act="wInc" aria-label="More"${w.v >= w.max ? ' disabled' : ''}>+</button></div></div>` : ''}</section>`,
       };
-      // Redrawing drops keyboard focus, so put it back on the button that was pressed.
+      const ICON = { gear: 'M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97s-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1s.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64z',
+        back: 'M15.41 16.58 10.83 12l4.58-4.59L14 6l-6 6 6 6z', next: 'M8.59 16.58 13.17 12 8.59 7.41 10 6l6 6-6 6z' };
+      const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[d]}"/></svg>`;
+      const go = (page, inner, cls, label) => `<button class="${cls}" data-act="page" data-page="${page}"${label ? ` aria-label="${label}"` : ''}>${inner}</button>`;
+      const gear = go('settings', svg('gear'), 'icon', 'Feeder settings');
+      const status = `<div class="status" role="status"><span class="dot ${m.status.tone}"></span><span>${esc(m.status.text)}</span></div>`;
+      const list = keys => keys.map(k => S[k]).join('');
+      const label = cfg.details.map(k => SECTIONS[k]).join(', ').replace(/, ([^,]*)$/, ' and $1');
+      const pages = {
+        summary: `<div class="head"><h2 class="name">${esc(cfg.title)}</h2>${gear}</div>${status}${banners}${list(cfg.summary)}
+          ${cfg.details.length ? go('details', `<span>${esc(label[0] + label.slice(1).toLowerCase())}</span>${svg('next')}`, 'ctl more') : ''}`,
+        details: `<div class="head">${go('summary', `${svg('back')}Back`, 'back')}<span class="name"></span>${gear}</div>${status}${list(cfg.details)}`,
+        settings: `<div class="head">${go(this.page === 'settings' && this.from === 'details' ? 'details' : 'summary', `${svg('back')}Back`, 'back')}<h2 class="name">Settings</h2></div>${S.settings}`,
+      };
+      if (this.page !== 'settings') this.from = this.page;
+      // Redrawing drops keyboard focus: put it back on the button that was pressed, or on the new page's first button after moving between pages.
       const f = this.shadowRoot.activeElement;
-      const fk = f && f.dataset.act && `[data-act="${f.dataset.act}"]${f.dataset.i !== undefined ? `[data-i="${f.dataset.i}"]` : ''}${f.dataset.id ? `[data-id="${f.dataset.id}"]` : ''}`;
-      this.rootEl.innerHTML = `<div class="card"><h2 class="name">${esc(cfg.title)}</h2>
-        <div class="status" role="status"><span class="dot ${m.status.tone}"></span><span>${esc(m.status.text)}</span></div>${banners}${cfg.sections.map(k => S[k]).join('')}</div>`;
+      const fk = this.navFocus ? '.head button' : f && f.dataset.act && `[data-act="${f.dataset.act}"]${f.dataset.i !== undefined ? `[data-i="${f.dataset.i}"]` : ''}${f.dataset.id ? `[data-id="${f.dataset.id}"]` : ''}${f.dataset.page ? `[data-page="${f.dataset.page}"]` : ''}`;
+      this.navFocus = false;
+      this.rootEl.innerHTML = `<div class="card ${this.page}">${pages[this.page] || pages.summary}</div>`;
       const again = fk && this.rootEl.querySelector(fk);
       if (again) again.focus();
     }
