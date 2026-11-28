@@ -47,6 +47,12 @@ All of these are in the card's visual editor.
 - "Feed now" sets the feeder's serving size before it feeds, so the feeder's own button gives that many portions afterwards.
 - Zigbee2MQTT only. ZHA is not supported.
 
+## If something's wrong
+
+- **Values show "unknown" after you rename the feeder in Zigbee2MQTT.** They fill in when the feeder next reports, or right away if you restart Zigbee2MQTT.
+- **The card says some feeder entities weren't found.** You renamed them in Home Assistant. Set them under `entities:` in the card's YAML.
+- **Zigbee2MQTT won't start on a Sonoff ZBDongle-E.** It needs EmberZNet 7.4 or newer firmware. See the [Zigbee2MQTT adapter guide](https://www.zigbee2mqtt.io/guide/adapters/emberznet.html).
+
 ## Change it
 
 The card is one plain JavaScript file with no build step. Open `aqara-c1-feeder-card.js`: options are in `DEFAULTS`, entity matching in `SUFFIX`, limits just below, colors and spacing in `STYLE`. The wording is plain text strings you can search for.

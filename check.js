@@ -88,6 +88,8 @@ assert.strictEqual(m.feed.disabled, false);
 assert.strictEqual(m.schedule.dirty, false);
 assert.strictEqual(m.cam, true);
 assert.strictEqual(buildModel(states(), { ...E, camera: undefined }, ctx()).cam, false);   // camera is optional
+m = buildModel(states(), { ...E, camera: 'camera.renamed_away' }, ctx());   // configured but gone: say so
+assert.strictEqual(m.cam, false); assert.ok(m.banners.some(b => /camera\.renamed_away wasn't found/.test(b.text)));
 // "Planned today" only counts meals that run today (Monday).
 assert.strictEqual(buildModel(states({ [E.schedule]: { state: "[{'days': 'weekend', 'hour': 4, 'minute': 15, 'size': 3}, {'days': 'workdays', 'hour': 5, 'minute': 0, 'size': 2}]" } }), E, ctx()).progress.planned, 2);
 

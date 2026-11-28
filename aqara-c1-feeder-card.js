@@ -147,6 +147,8 @@
     const banners = [];
     if (mode === 'manual' && !down) banners.push({ text: 'The feeder is in manual mode, so scheduled meals will not run.', action: 'toSchedule', label: 'Switch to schedule mode' });
     if (onboard === null && !down) banners.push({ text: "The feeder's schedule can't be read. Check it in Zigbee2MQTT before relying on it." });
+    // A renamed camera would otherwise just vanish from the card.
+    if (E.camera && !s[E.camera]) banners.push({ text: `The camera ${E.camera} wasn't found. If it was renamed, pick it again in the card editor.` });
 
     const onboardDraft = draftFrom(onboard);
     const rows = (ctx.draft || onboardDraft).map(r => ({ ...r }));
