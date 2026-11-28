@@ -105,6 +105,10 @@ assert.strictEqual(m.feed.disabled, true); assert.strictEqual(m.status.text, 'Fe
 // A feeder whose error entity wasn't found is not treated as unavailable.
 assert.strictEqual(buildModel(states(), { ...E, error: undefined }, ctx()).status.tone, 'ok');
 
+// A newly paired feeder that hasn't reported its mode can still feed, and says what it's waiting for.
+m = buildModel(states({ [E.mode]: { state: 'unknown' } }), E, ctx());
+assert.strictEqual(m.feed.disabled, false); assert.strictEqual(m.status.tone, 'warn'); assert.match(m.status.text, /Waiting/);
+
 // Editing makes the draft dirty; editing it back does not.
 const d = draftFrom(sched); d[0].size = 4;
 assert.strictEqual(buildModel(states(), E, ctx({ draft: d })).schedule.dirty, true);

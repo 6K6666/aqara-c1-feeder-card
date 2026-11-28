@@ -126,7 +126,8 @@
     const attr = (id, k) => (s[id] && s[id].attributes ? s[id].attributes[k] : undefined);
     const now = ctx.now;
     const mode = st(E.mode), err = st(E.error) === 'on';
-    const down = bad(mode) || (!!E.error && st(E.error) === 'unavailable');   // a feeder with no error entity is not down
+    // 'unknown' only means nothing was reported yet (a newly paired feeder), so it doesn't block feeding. A feeder with no error entity is not down.
+    const down = mode === 'unavailable' || (!!E.error && st(E.error) === 'unavailable');
     const onboard = parseSchedule(st(E.schedule));
     const planned = onboard ? onboard.filter(m => runsOn(m, now.getDay())).reduce((a, m) => a + m.size, 0) : null;
     const fedN = parseFloat(st(E.portions));
@@ -138,6 +139,7 @@
     let status;
     if (down) status = { tone: 'bad', text: 'Feeder unavailable' };
     else if (err) status = { tone: 'bad', text: 'Feeder reports an error' };
+    else if (bad(mode)) status = { tone: 'warn', text: 'Waiting for the feeder to report its mode' };
     else if (mode === 'manual') status = { tone: 'warn', text: 'Manual mode, schedule paused' };
     else if (onboard && !onboard.length) status = { tone: 'warn', text: 'No meals on the feeder' };
     else status = { tone: 'ok', text: next ? `Schedule on, next meal ${next}` : 'Schedule on' };
