@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- Try the card without Home Assistant: run `python3 -m http.server` in this folder and open /preview.html
+     Flags: ?dark=1 ?look=arc ?accent=blue ?mode=manual ?error=1 ?nohist=1 ?nodevice=1 ?missing=1 ?mqttfail=1 ?days=1 ?unknown=1 -->
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aqara C1 feeder card preview</title>
+<style>
+  body { margin: 0; padding: 16px 16px 8px; font-family: system-ui, sans-serif; background: #f2f2f2; --primary-text-color: #212121; --secondary-text-color: #727272; --card-background-color: #fff; --secondary-background-color: #f5f5f5; --divider-color: #0002; --primary-color: #03a9f4; --text-primary-color: #fff; }
+  body.dark { background: #111; --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --card-background-color: #1c1c1c; --secondary-background-color: #2a2a2a; --divider-color: #333; }
+  pre { font-size: 11px; background: #0001; padding: 8px; white-space: pre-wrap; max-width: 480px; margin: 8px auto; }
+</style>
+<aqara-c1-feeder-card id="card"></aqara-c1-feeder-card>
+<pre id="log">service calls appear here</pre>
+<script src="aqara-c1-feeder-card.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  if (q.get('dark')) document.body.classList.add('dark');
+  const meal = (days, hour, size) => `{'days': '${days}', 'hour': ${hour}, 'minute': 15, 'size': ${size}}`;
+  const RAW = q.get('unknown') ? 'unknown' : q.get('days') ? `[${meal('workdays', 4, 3)}, ${meal('weekend', 9, 2)}, ${meal('mon-wed-fri-sun', 16, 3)}]` : `[${meal('everyday', 4, 3)}, ${meal('everyday', 12, 2)}, ${meal('everyday', 16, 3)}]`;
+  const st = {
+    'select.feeder_mode': { state: q.get('mode') || 'schedule' },
+    'binary_sensor.feeder_error': { state: q.get('error') ? 'on' : 'off' },
+    'sensor.feeder_schedule': { state: RAW, last_reported: 'a' },
+    'select.feeder_feed': { state: '' }, 'number.feeder_serving_size': { state: '1' }, 'sensor.feeder_feeding_source': { state: 'schedule' },
+    'sensor.feeder_portions_per_day': { state: '5' }, 'sensor.feeder_weight_per_day': { state: '35' },
+    'number.feeder_portion_weight': { state: '7', attributes: { min: 1, max: 20, step: 1 } },
+    'switch.feeder_child_lock': { state: 'off' }, 'switch.feeder_led_indicator': { state: 'on' },
+    'camera.pet': { state: 'recording', attributes: { entity_picture: 'cam-mock.svg' } },
+  };
+  const entities = {};
+  for (const id of Object.keys(st)) if (!id.startsWith('camera.') && !(q.get('missing') && /error|child_lock/.test(id))) entities[id] = { device_id: 'dev1' };
+  const devices = q.get('nodevice') ? {} : { dev1: { model: 'Smart pet feeder C1', model_id: 'ZNCWWSQ01LM', identifiers: [['mqtt', 'zigbee2mqtt_0x00158d0001234567']] } };
+  const t = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.getTime() / 1000; };
+  const hist = { 'sensor.feeder_portions_per_day': [{ s: '0', lu: t(0, 0) - 86400 }, { s: '3', lu: t(4, 15) - 86400 }, { s: '5', lu: t(12, 15) - 86400 }, { s: '8', lu: t(16, 15) - 86400 }, { s: '0', lu: t(0, 0) }, { s: '3', lu: t(4, 15) }, { s: '5', lu: t(12, 15) }],
+    'sensor.feeder_feeding_source': [{ s: 'schedule', lu: t(0, 0) - 86400 }] };
+  const card = document.getElementById('card'), calls = [];
+  const hass = {
+    states: st, entities, devices, themes: { darkMode: !!q.get('dark') },
+    callService: (d, s, data) => {
+      calls.push(`${d}.${s} ${JSON.stringify(data || {})}`); document.getElementById('log').textContent = calls.join('\n');
+      if (d === 'mqtt' && q.get('mqttfail')) return Promise.reject(new Error('no mqtt'));
+      // Like Zigbee2MQTT, report the schedule back once it has been written.
+      if (d === 'mqtt') setTimeout(() => { st['sensor.feeder_schedule'] = { state: JSON.stringify(JSON.parse(data.payload).schedule).replace(/"/g, "'"), last_reported: Date.now() }; card.hass = hass; }, 800);
+      return Promise.resolve();
+    },
+    callWS: () => q.get('nohist') ? Promise.reject(new Error('x')) : Promise.resolve(hist),
+  };
+  // No device in the config: the card finds the feeder on its own, as it does in Home Assistant.
+  card.setConfig({ title: q.get('title') || "Mochi's feeder", camera: 'camera.pet', look: q.get('look') || 'ha', accent: q.get('accent') || 'neutral' });
+  card.hass = hass;
+</script>
